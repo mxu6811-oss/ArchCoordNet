@@ -14,6 +14,7 @@ from config import config as cfg
 from data_load.load_test_data import TestData
 from data_load.load_train_data import TrainData
 from evaluation import evaluate_model
+from metrics import LEGACY_DISTANCE_THRESHOLDS_MM, OFFICIAL_DISTANCE_THRESHOLDS_MM
 from model_new2.tooth_landmark_net import ToothLandmark, dice_loss
 from reproducibility import set_seed, temporary_seed
 
@@ -34,6 +35,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-start", type=int, default=50)
     parser.add_argument("--eval-every", type=int, default=20)
     parser.add_argument("--confidence-threshold", type=float, default=0.3)
+    parser.add_argument(
+        "--metric-protocol",
+        choices=("official-0.1-3.0", "legacy-0.0-2.9"),
+        default="official-0.1-3.0",
+    )
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--no-amp", action="store_true")
@@ -53,7 +59,7 @@ def build_logger(run_dir: Path) -> logging.Logger:
 
 
 def build_heatmap(points: torch.Tensor, landmarks: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Reproduce the auxiliary heatmap target used by the reported model."""
+    """Build point-aligned Gaussian targets around annotated landmarks."""
     point_array = points.detach().cpu().numpy()
     landmark_array = landmarks.detach().cpu().numpy()
     mask_array = mask.detach().cpu().numpy().astype(bool)
@@ -71,8 +77,7 @@ def build_heatmap(points: torch.Tensor, landmarks: torch.Tensor, mask: torch.Ten
         selected_indices = indices[first]
         selected_distances = distances[first]
         weights = np.exp(-(selected_distances**2) / (2 * 0.7**2))
-        # Sorting is retained to match the original auxiliary-target implementation.
-        heatmap[tooth_index, selected_indices] = np.sort(weights)
+        heatmap[tooth_index, selected_indices] = weights
     return torch.from_numpy(heatmap).to(points.device)
 
 
@@ -146,6 +151,11 @@ def main() -> None:
     amp_enabled = device.type == "cuda" and not args.no_amp
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
     best_score = float("-inf")
+    distance_thresholds = (
+        OFFICIAL_DISTANCE_THRESHOLDS_MM
+        if args.metric_protocol == "official-0.1-3.0"
+        else LEGACY_DISTANCE_THRESHOLDS_MM
+    )
 
     for epoch in range(args.epochs):
         model.train()
@@ -193,7 +203,13 @@ def main() -> None:
         should_evaluate = epoch + 1 >= args.eval_start and (epoch + 1) % args.eval_every == 0
         if should_evaluate:
             with temporary_seed(args.eval_seed):
-                result = evaluate_model(model, eval_loader, device, args.confidence_threshold)
+                result = evaluate_model(
+                    model,
+                    eval_loader,
+                    device,
+                    args.confidence_threshold,
+                    distance_thresholds_mm=distance_thresholds,
+                )
             metrics = result.as_dict()
             score = (result.mAP_percent + result.mAR_percent) / 2.0
             logger.info("epoch=%d evaluation=%s", epoch + 1, json.dumps(metrics))
@@ -204,7 +220,13 @@ def main() -> None:
     save_checkpoint(args.run_dir / "final_model.pth", model, optimizer, scheduler, args.epochs - 1, args, None)
     if not args.skip_final_eval:
         with temporary_seed(args.eval_seed):
-            final_result = evaluate_model(model, eval_loader, device, args.confidence_threshold)
+            final_result = evaluate_model(
+                model,
+                eval_loader,
+                device,
+                args.confidence_threshold,
+                distance_thresholds_mm=distance_thresholds,
+            )
         (args.run_dir / "final_metrics.json").write_text(
             json.dumps(final_result.as_dict(), indent=2), encoding="utf-8"
         )

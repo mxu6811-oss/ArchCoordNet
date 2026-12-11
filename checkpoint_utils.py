@@ -8,7 +8,11 @@ import torch
 
 
 LEGACY_UNUSED_KEYS = {"datap", "w1", "encoder_embed"}
-LEGACY_UNUSED_PREFIXES = ("match_loss.flow_model.", "fixed_loss.flow_model.")
+LEGACY_UNUSED_PREFIXES = (
+    "match_loss.flow_model.",
+    "fixed_loss.flow_model.",
+    "heatmap_head.",
+)
 
 
 def sha256_file(path: str | Path) -> str:

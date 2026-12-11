@@ -5,6 +5,7 @@
   "eval_seed": 20260004,
   "candidate_slots": 5,
   "confidence_threshold": 0.3,
+  "metric_protocol": "legacy-0.0-2.9",
   "metrics": {
     "mAP_percent": 76.76108429961668,
     "mAR_percent": 60.23972264734256,

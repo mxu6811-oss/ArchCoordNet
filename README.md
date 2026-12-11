@@ -136,14 +136,18 @@ python evaluate.py \
   --data-dir /path/to/TLDETR_data_train/test \
   --manifest splits/evaluation_historical_server_order.txt \
   --seed 20260004 \
+  --metric-protocol legacy-0.0-2.9 \
   --output outputs/evaluation.json
 ```
 
 The expected output is recorded in
 `reference_results/historical_evaluation.json`: six-class mAP 76.7611%,
 six-class mAR 60.2397%, and BS-CD 1.2132 mm. The grouped four-category values
-are 76.5740% mAP and 60.0761% mAR. For new experiments, use the canonical
-sorted `splits/evaluation.txt` and report that manifest explicitly.
+are 76.5740% mAP and 60.0761% mAR. These archived values used the historical
+0.0--2.9 mm threshold grid. The default and manuscript-facing protocol is now
+the official 0.1--3.0 mm grid. For new experiments, omit `--metric-protocol`,
+use the canonical sorted `splits/evaluation.txt`, and report that manifest
+explicitly.
 
 The script reports:
 
@@ -166,6 +170,18 @@ with the corresponding result. The loader also preserves the archived random
 number consumption order by sampling a tooth before applying the annotation
 capacity filter; changing this order changes later sampled point sets even
 when the evaluation seed is unchanged.
+
+## Heatmap supervision
+
+Training uses a point-aligned Gaussian target around each annotated landmark.
+The target weight remains attached to the sampled point from which its distance
+was computed, and the loss supervises the per-point score branch that is used
+for feature weighting. Earlier archived checkpoints were trained with a pooled
+512-output auxiliary head and independently sorted target weights. That head is
+ignored when an archived checkpoint is loaded for inference. Because the fix
+changes the training gradients, results claimed for the corrected model require
+new training; archived checkpoints remain useful only for historical comparison
+and metric-protocol re-evaluation.
 
 ## Crown-width analysis
 

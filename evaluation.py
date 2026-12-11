@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from config import config as cfg
-from metrics import cal_score
+from metrics import OFFICIAL_DISTANCE_THRESHOLDS_MM, cal_score
 
 
 def chamfer_distance(points1: np.ndarray, points2: np.ndarray) -> float:
@@ -51,6 +51,7 @@ def evaluate_model(
     data_loader,
     device: torch.device,
     confidence_threshold: float = 0.3,
+    distance_thresholds_mm=OFFICIAL_DISTANCE_THRESHOLDS_MM,
 ) -> EvaluationResult:
     classes = cfg.fxiedPorder + cfg.matchPorder
     ground_truth = {name: {} for name in classes}
@@ -141,7 +142,11 @@ def evaluate_model(
         )
         ground_truth["Cusp"][scan_count] = cusp_gt[cusp_mask].cpu().numpy()
 
-    all_metrics = cal_score(ground_truth, predictions)
+    all_metrics = cal_score(
+        ground_truth,
+        predictions,
+        dist_thresholds_mm=distance_thresholds_mm,
+    )
     ap = all_metrics["AP"]
     ar = all_metrics["AR"]
     macro_ap = float(np.mean(list(ap.values())))

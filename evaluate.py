@@ -15,6 +15,7 @@ from checkpoint_utils import (
 )
 from data_load.load_test_data import TestData
 from evaluation import evaluate_model
+from metrics import LEGACY_DISTANCE_THRESHOLDS_MM, OFFICIAL_DISTANCE_THRESHOLDS_MM
 from model_new2.tooth_landmark_net import ToothLandmark
 from reproducibility import set_seed
 
@@ -27,6 +28,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--seed", type=int, default=20260004)
     parser.add_argument("--confidence-threshold", type=float, default=0.3)
+    parser.add_argument(
+        "--metric-protocol",
+        choices=("official-0.1-3.0", "legacy-0.0-2.9"),
+        default="official-0.1-3.0",
+        help="Distance-threshold grid. The legacy option is for archived-result reproduction only.",
+    )
     parser.add_argument("--device", default="cuda")
     return parser.parse_args()
 
@@ -46,11 +53,17 @@ def main() -> None:
     # Model construction consumes RNG state; reset here so --seed controls only
     # evaluation-time point sampling, matching the archived evaluation protocol.
     set_seed(args.seed)
+    distance_thresholds = (
+        OFFICIAL_DISTANCE_THRESHOLDS_MM
+        if args.metric_protocol == "official-0.1-3.0"
+        else LEGACY_DISTANCE_THRESHOLDS_MM
+    )
     result = evaluate_model(
         model,
         loader,
         device=device,
         confidence_threshold=args.confidence_threshold,
+        distance_thresholds_mm=distance_thresholds,
     )
     payload = {
         "checkpoint": str(args.checkpoint.resolve()),
@@ -61,6 +74,8 @@ def main() -> None:
         "eval_seed": args.seed,
         "candidate_slots": candidate_slots,
         "confidence_threshold": args.confidence_threshold,
+        "metric_protocol": args.metric_protocol,
+        "distance_thresholds_mm": list(distance_thresholds),
         "metrics": result.as_dict(),
     }
 

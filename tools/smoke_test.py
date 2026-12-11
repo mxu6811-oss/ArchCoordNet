@@ -23,6 +23,7 @@ def main() -> None:
     assert fixed.shape == (16, 20), fixed.shape
     assert cusp.shape == (16, 35), cusp.shape
     assert heatmap.shape == (16, 512), heatmap.shape
+    assert torch.all((heatmap >= 0) & (heatmap <= 1)), (heatmap.min(), heatmap.max())
     print("CPU forward pass: OK")
     print("fixed:", tuple(fixed.shape))
     print("cusp:", tuple(cusp.shape))

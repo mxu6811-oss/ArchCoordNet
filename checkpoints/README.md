@@ -11,6 +11,11 @@ tooth-order-embedding stub are ignored when loading those checkpoints. A
 checkpoint with a nonzero tooth-order embedding is rejected because the
 released model does not use it.
 
+Historical `heatmap_head.*` parameters are also ignored. They belong to the
+pooled auxiliary heatmap implementation and do not affect inference. Corrected
+training supervises the point-score branch directly and therefore requires a
+new checkpoint.
+
 Do not publish a checkpoint just because its file name is `best.pth`. A valid
 main-model checkpoint must pass the strict load performed by `evaluate.py`;
 older partial checkpoints that omit the local and global Transformer encoders

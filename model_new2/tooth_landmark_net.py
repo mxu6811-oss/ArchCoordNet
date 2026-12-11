@@ -52,21 +52,6 @@ class matchLandmarkPredictor(nn.Module):
         return self.heads(x)
 
 
-class HeatmapPredictor(nn.Module):
-    def __init__(self, input_channels: int, num_points: int = 512):
-        super().__init__()
-        self.heatmap_head = nn.Sequential(
-            nn.Linear(input_channels, 256),
-            nn.ReLU(),
-            nn.Linear(256, 128),
-            nn.ReLU(),
-            nn.Linear(128, num_points),
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.heatmap_head(x)
-
-
 class ToothLandmark(nn.Module):
     """Full-arch 3D tooth landmark detector.
 
@@ -146,11 +131,6 @@ class ToothLandmark(nn.Module):
             input_channels=embed_dim * 4,
             candidate_slots=candidate_slots,
         )
-        self.heatmap_head = HeatmapPredictor(
-            input_channels=embed_dim * 4,
-            num_points=config.sam_points,
-        )
-
         self.match_loss = matchLandmarkLoss()
         self.fixed_loss = fixedLandmarkLoss()
 
@@ -181,6 +161,7 @@ class ToothLandmark(nn.Module):
             fused = block(fused, condition)
 
         point_scores = self.heat_out(fused)
+        point_probabilities = point_scores.sigmoid().squeeze(-1)
         fused_with_scores = torch.cat([self.linearh(point_scores), fused], dim=-1)
         tooth_features = self.linearMap(fused_with_scores)
         tooth_features = torch.max(tooth_features, dim=1, keepdim=True)[0]
@@ -188,10 +169,10 @@ class ToothLandmark(nn.Module):
 
         fixed_landmarks = self.fixedlandmarks1(tooth_features)
         matched_landmarks = self.matchLandmarks(tooth_features)
-        heatmap = self.heatmap_head(tooth_features)
-
         return (
             fixed_landmarks.reshape(batch_size * tooth_count, -1),
             matched_landmarks.reshape(batch_size * tooth_count, -1),
-            heatmap.reshape(batch_size * tooth_count, config.sam_points),
+            point_probabilities.reshape(
+                batch_size * tooth_count, config.sam_points
+            ),
         )

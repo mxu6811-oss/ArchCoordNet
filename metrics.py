@@ -2,6 +2,10 @@ import os
 import numpy as np
 
 
+OFFICIAL_DISTANCE_THRESHOLDS_MM = tuple(index / 10.0 for index in range(1, 31))
+LEGACY_DISTANCE_THRESHOLDS_MM = tuple(index / 10.0 for index in range(0, 30))
+
+
 def voc_ar(dist_thresh_list, recall, keypoint_cat):
     # correct AP calculation
     # first append sentinel values at the end
@@ -167,12 +171,21 @@ def eval_map(pred_all, gt_all, dist_thresh=0.1):
 
 
 
-def cal_score(gt_all, pred_all_map):
+def cal_score(
+    gt_all,
+    pred_all_map,
+    dist_thresholds_mm=OFFICIAL_DISTANCE_THRESHOLDS_MM,
+):
     """
     Calculate metrics for: AP at different distance threshold
     """
+    dist_thresh_list = np.asarray(dist_thresholds_mm, dtype=np.float64)
+    if dist_thresh_list.ndim != 1 or dist_thresh_list.size == 0:
+        raise ValueError("dist_thresholds_mm must be a non-empty one-dimensional sequence")
+    if np.any(dist_thresh_list < 0) or np.any(np.diff(dist_thresh_list) <= 0):
+        raise ValueError("distance thresholds must be non-negative and strictly increasing")
+
     score_dict = {}
-    dist_thresh_list = []
     recall = {
         "Mesial": [],
         "Distal": [],
@@ -181,11 +194,9 @@ def cal_score(gt_all, pred_all_map):
         "OuterPoint": [],
         "FacialPoint": []
     }
-    for i in range(0, 30):
-        dist_thresh = 0.1 * i
+    for i, dist_thresh in enumerate(dist_thresh_list):
         rec, prec, ap = eval_map(pred_all_map, gt_all, dist_thresh=dist_thresh)
         score_dict[str(i)] = ap
-        dist_thresh_list.append(dist_thresh)
         for cat in rec.keys():
             recall[cat].append(rec[cat][-1])
         # Collect all values for each class
@@ -198,7 +209,7 @@ def cal_score(gt_all, pred_all_map):
     map = {class_name: sum(values) / len(values) for class_name, values in class_values.items()}
     mar = {}
     for cat in recall.keys():
-        ar = voc_ar(np.exp(-np.asarray(dist_thresh_list)), recall, cat)
+        ar = voc_ar(np.exp(-dist_thresh_list), recall, cat)
         mar[cat] = ar
     all_metrics = {"AP": map, "AR": mar}
     return all_metrics
