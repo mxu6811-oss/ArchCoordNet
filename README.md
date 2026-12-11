@@ -125,6 +125,12 @@ run directory for each setting and compare the `final_model.pth` checkpoints at
 the same evaluation seed. The release does not provide switches for every
 historical ablation variant.
 
+Loss ablations use `--fixed-coordinate-loss`,
+`--fixed-classification-loss`, `--matched-coordinate-loss`,
+`--matched-classification-loss`, and `--heatmap-loss`. Coordinate-loss choices
+are `wing` and `smooth-l1`; classification-loss choices are `focal` and `bce`.
+Change only one option per run and retain the default values for the others.
+
 ## Fixed-seed evaluation
 
 To reproduce the archived main-model evaluation, use the historical manifest

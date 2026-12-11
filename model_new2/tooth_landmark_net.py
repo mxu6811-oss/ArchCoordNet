@@ -67,6 +67,10 @@ class ToothLandmark(nn.Module):
         num_heads: int = 4,
         mlp_ratio: int = 2,
         candidate_slots: int = 5,
+        fixed_coordinate_loss: str = "wing",
+        fixed_classification_loss: str = "focal",
+        matched_coordinate_loss: str = "wing",
+        matched_classification_loss: str = "focal",
         norm_layer=partial(nn.LayerNorm, eps=1e-6),
     ):
         super().__init__()
@@ -131,8 +135,14 @@ class ToothLandmark(nn.Module):
             input_channels=embed_dim * 4,
             candidate_slots=candidate_slots,
         )
-        self.match_loss = matchLandmarkLoss()
-        self.fixed_loss = fixedLandmarkLoss()
+        self.match_loss = matchLandmarkLoss(
+            coordinate_kind=matched_coordinate_loss,
+            classification_kind=matched_classification_loss,
+        )
+        self.fixed_loss = fixedLandmarkLoss(
+            coordinate_kind=fixed_coordinate_loss,
+            classification_kind=fixed_classification_loss,
+        )
 
     def forward(
         self, p_points: torch.Tensor, trans_mask: torch.Tensor

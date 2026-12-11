@@ -2,17 +2,58 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from scipy.optimize import linear_sum_assignment
 
 from model_new2.regression_loss import WingLoss, focal_loss
 
 
+COORDINATE_LOSSES = ("wing", "smooth-l1")
+CLASSIFICATION_LOSSES = ("focal", "bce")
+
+
+def coordinate_loss(
+    prediction: torch.Tensor,
+    target: torch.Tensor,
+    kind: str,
+    wing: WingLoss,
+) -> torch.Tensor:
+    if kind == "wing":
+        return wing(prediction, target)
+    if kind == "smooth-l1":
+        return F.smooth_l1_loss(prediction, target)
+    raise ValueError(f"Unsupported coordinate loss: {kind}")
+
+
+def classification_loss(
+    logits: torch.Tensor,
+    target: torch.Tensor,
+    kind: str,
+) -> torch.Tensor:
+    if kind == "focal":
+        return focal_loss(logits.sigmoid(), target)
+    if kind == "bce":
+        return F.binary_cross_entropy_with_logits(logits, target)
+    raise ValueError(f"Unsupported classification loss: {kind}")
+
+
 class matchLandmarkLoss(nn.Module):
     """Hungarian-matched cusp loss supporting any candidate-slot count."""
 
-    def __init__(self, scale: float = 50.0):
+    def __init__(
+        self,
+        scale: float = 50.0,
+        coordinate_kind: str = "wing",
+        classification_kind: str = "focal",
+    ):
         super().__init__()
+        if coordinate_kind not in COORDINATE_LOSSES:
+            raise ValueError(f"Unsupported coordinate loss: {coordinate_kind}")
+        if classification_kind not in CLASSIFICATION_LOSSES:
+            raise ValueError(f"Unsupported classification loss: {classification_kind}")
         self.scale = scale
+        self.coordinate_kind = coordinate_kind
+        self.classification_kind = classification_kind
         self.wing_loss = WingLoss()
 
     def forward(
@@ -53,9 +94,14 @@ class matchLandmarkLoss(nn.Module):
 
             cls_target = torch.zeros_like(exists_logits)
             cls_target[pred_idx] = 1.0
-            total_cls = total_cls + focal_loss(exists_logits.sigmoid(), cls_target)
-            total_coord = total_coord + self.wing_loss(
-                pred_coords[pred_idx], gt_points[gt_idx]
+            total_cls = total_cls + classification_loss(
+                exists_logits, cls_target, self.classification_kind
+            )
+            total_coord = total_coord + coordinate_loss(
+                pred_coords[pred_idx],
+                gt_points[gt_idx],
+                self.coordinate_kind,
+                self.wing_loss,
             )
 
         count = valid_indices.numel()
@@ -65,8 +111,18 @@ class matchLandmarkLoss(nn.Module):
 class fixedLandmarkLoss(nn.Module):
     """Wing coordinate loss and focal existence loss for five fixed landmarks."""
 
-    def __init__(self):
+    def __init__(
+        self,
+        coordinate_kind: str = "wing",
+        classification_kind: str = "focal",
+    ):
         super().__init__()
+        if coordinate_kind not in COORDINATE_LOSSES:
+            raise ValueError(f"Unsupported coordinate loss: {coordinate_kind}")
+        if classification_kind not in CLASSIFICATION_LOSSES:
+            raise ValueError(f"Unsupported classification loss: {classification_kind}")
+        self.coordinate_kind = coordinate_kind
+        self.classification_kind = classification_kind
         self.wing_loss = WingLoss()
 
     def forward(
@@ -90,6 +146,10 @@ class fixedLandmarkLoss(nn.Module):
 
         coordinates = output[..., :3]
         logits = output[..., 3]
-        coordinate_loss = self.wing_loss(coordinates[mask], target[mask])
-        classification_loss = focal_loss(logits.sigmoid(), mask.float())
-        return coordinate_loss, classification_loss
+        coord_value = coordinate_loss(
+            coordinates[mask], target[mask], self.coordinate_kind, self.wing_loss
+        )
+        cls_value = classification_loss(
+            logits, mask.float(), self.classification_kind
+        )
+        return coord_value, cls_value

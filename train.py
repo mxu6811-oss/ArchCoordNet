@@ -16,6 +16,7 @@ from data_load.load_train_data import TrainData
 from evaluation import evaluate_model
 from metrics import LEGACY_DISTANCE_THRESHOLDS_MM, OFFICIAL_DISTANCE_THRESHOLDS_MM
 from model_new2.tooth_landmark_net import ToothLandmark, dice_loss
+from model_new2.loss import CLASSIFICATION_LOSSES, COORDINATE_LOSSES
 from reproducibility import set_seed, temporary_seed
 
 
@@ -32,6 +33,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--eval-seed", type=int, default=20260004)
     parser.add_argument("--candidate-slots", type=int, default=5)
+    parser.add_argument(
+        "--fixed-coordinate-loss", choices=COORDINATE_LOSSES, default="wing"
+    )
+    parser.add_argument(
+        "--fixed-classification-loss", choices=CLASSIFICATION_LOSSES, default="focal"
+    )
+    parser.add_argument(
+        "--matched-coordinate-loss", choices=COORDINATE_LOSSES, default="wing"
+    )
+    parser.add_argument(
+        "--matched-classification-loss", choices=CLASSIFICATION_LOSSES, default="focal"
+    )
+    parser.add_argument("--heatmap-loss", choices=("on", "off"), default="on")
     parser.add_argument("--eval-start", type=int, default=50)
     parser.add_argument("--eval-every", type=int, default=20)
     parser.add_argument("--confidence-threshold", type=float, default=0.3)
@@ -141,7 +155,13 @@ def main() -> None:
     eval_loader = DataLoader(eval_dataset, batch_size=1, shuffle=False, num_workers=0)
     logger.info("Training samples: %d; evaluation samples: %d", len(train_dataset), len(eval_dataset))
 
-    model = ToothLandmark(candidate_slots=args.candidate_slots).to(device)
+    model = ToothLandmark(
+        candidate_slots=args.candidate_slots,
+        fixed_coordinate_loss=args.fixed_coordinate_loss,
+        fixed_classification_loss=args.fixed_classification_loss,
+        matched_coordinate_loss=args.matched_coordinate_loss,
+        matched_classification_loss=args.matched_classification_loss,
+    ).to(device)
     optimizer = torch.optim.Adam(
         model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay
     )
@@ -172,7 +192,9 @@ def main() -> None:
             cusp_mask = flat_mask[:, cfg.fxid_tnums :]
             fixed_gt = flat_landmarks[:, : cfg.fxid_tnums]
             cusp_gt = flat_landmarks[:, cfg.fxid_tnums :]
-            heat_target = build_heatmap(points[0], landmarks[0], label_mask[0])
+            heat_target = None
+            if args.heatmap_loss == "on":
+                heat_target = build_heatmap(points[0], landmarks[0], label_mask[0])
 
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
@@ -180,7 +202,12 @@ def main() -> None:
             fixed_coord, fixed_cls = model.fixed_loss(fixed_output.float(), fixed_gt, fixed_mask)
             cusp_coord, cusp_cls = model.match_loss(cusp_output.float(), cusp_gt, cusp_mask)
             valid_teeth = tooth_mask.reshape(-1) > 0
-            heat_loss = dice_loss(heat_output[valid_teeth].float(), heat_target[valid_teeth])
+            if heat_target is None:
+                heat_loss = heat_output.sum() * 0.0
+            else:
+                heat_loss = dice_loss(
+                    heat_output[valid_teeth].float(), heat_target[valid_teeth]
+                )
             loss = fixed_coord + fixed_cls + cusp_coord + cusp_cls + heat_loss
 
             scaler.scale(loss).backward()
