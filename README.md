@@ -135,6 +135,9 @@ Encoder ablations use `--local-encoder` and `--global-encoder`. Head ablations
 use `--head-design shared`, `per-tooth`, `per-landmark`, or `fixed-matched`.
 Augmentation ablations use `--tooth-drop`, `--tooth-rotation`, and
 `--global-rotation`. All switches default to the complete main configuration.
+The complete 13-run corrected ablation queue can be launched with
+`tools/run_ablation_suite.py`; it reuses a supplied main-model evaluation as
+the complete-model row and writes incremental JSON and CSV summaries.
 
 ## Fixed-seed evaluation
 
