@@ -82,11 +82,18 @@ def _drop_random_teeth(file_data: dict) -> dict:
     return {key: value for key, value in file_data.items() if key in retained}
 
 
-def read_arch_sample(file_path: str | Path, training: bool) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def read_arch_sample(
+    file_path: str | Path,
+    training: bool,
+    *,
+    tooth_drop: bool = True,
+    tooth_rotation: bool = True,
+    global_rotation: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     file_data = np.load(file_path, allow_pickle=True).item()
     if not isinstance(file_data, dict):
         raise TypeError(f"Expected a dictionary in {file_path}")
-    if training:
+    if training and tooth_drop:
         file_data = _drop_random_teeth(file_data)
 
     target_slots = cfg.maxlandnums
@@ -133,7 +140,7 @@ def read_arch_sample(file_path: str | Path, training: bool) -> tuple[torch.Tenso
         ).reshape(-1, 3)
         merged = np.concatenate([fixed_points, cusp_points], axis=0)
 
-        if training and np.random.randint(0, 3) == 0 and merged.size:
+        if training and tooth_rotation and np.random.randint(0, 3) == 0 and merged.size:
             sampled, merged = _rotate_single_tooth(sampled, merged)
             fixed_points = merged[: fixed_points.shape[0]]
             cusp_points = merged[fixed_points.shape[0] :]
@@ -154,7 +161,7 @@ def read_arch_sample(file_path: str | Path, training: bool) -> tuple[torch.Tenso
     points_out[tooth_mask] -= arch_center.reshape(1, 1, 3)
     landmarks_out[tooth_mask] -= arch_center.reshape(1, 1, 3)
 
-    if training:
+    if training and global_rotation:
         rotation = _random_rotation()
         points_out = (rotation @ points_out.reshape(-1, 3).T).T.reshape(points_out.shape)
         landmarks_out = (rotation @ landmarks_out.reshape(-1, 3).T).T.reshape(landmarks_out.shape)

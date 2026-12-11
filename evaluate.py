@@ -8,8 +8,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from checkpoint_utils import (
-    infer_candidate_slots,
     load_model_state,
+    model_kwargs_from_checkpoint,
     read_checkpoint,
     sha256_file,
 )
@@ -44,8 +44,9 @@ def main() -> None:
         raise RuntimeError("CUDA was requested but is not available")
     device = torch.device(args.device)
     state, raw_checkpoint = read_checkpoint(args.checkpoint, map_location="cpu")
-    candidate_slots = infer_candidate_slots(state)
-    model = ToothLandmark(candidate_slots=candidate_slots).to(device)
+    model_kwargs = model_kwargs_from_checkpoint(state, raw_checkpoint)
+    candidate_slots = model_kwargs["candidate_slots"]
+    model = ToothLandmark(**model_kwargs).to(device)
     load_model_state(model, state)
 
     dataset = TestData(args.data_dir, manifest=args.manifest)
@@ -73,6 +74,7 @@ def main() -> None:
         "manifest": str(args.manifest.resolve()) if args.manifest else None,
         "eval_seed": args.seed,
         "candidate_slots": candidate_slots,
+        "model_configuration": model_kwargs,
         "confidence_threshold": args.confidence_threshold,
         "metric_protocol": args.metric_protocol,
         "distance_thresholds_mm": list(distance_thresholds),

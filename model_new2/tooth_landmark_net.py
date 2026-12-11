@@ -52,6 +52,33 @@ class matchLandmarkPredictor(nn.Module):
         return self.heads(x)
 
 
+class combinedLandmarkPredictor(nn.Module):
+    def __init__(self, input_channels: int, candidate_slots: int):
+        super().__init__()
+        output_channels = config.fxid_tnums * 4 + candidate_slots * 7
+        self.heads = nn.Sequential(
+            nn.Linear(input_channels, input_channels // 2),
+            nn.LeakyReLU(),
+            nn.Linear(input_channels // 2, output_channels),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.heads(x)
+
+
+class singleLandmarkPredictor(nn.Module):
+    def __init__(self, input_channels: int, output_channels: int):
+        super().__init__()
+        self.heads = nn.Sequential(
+            nn.Linear(input_channels, input_channels // 2),
+            nn.LeakyReLU(),
+            nn.Linear(input_channels // 2, output_channels),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.heads(x)
+
+
 class ToothLandmark(nn.Module):
     """Full-arch 3D tooth landmark detector.
 
@@ -71,12 +98,27 @@ class ToothLandmark(nn.Module):
         fixed_classification_loss: str = "focal",
         matched_coordinate_loss: str = "wing",
         matched_classification_loss: str = "focal",
+        local_encoder: bool = True,
+        global_encoder: bool = True,
+        head_design: str = "fixed-matched",
         norm_layer=partial(nn.LayerNorm, eps=1e-6),
     ):
         super().__init__()
         del num_heads  # The released architecture derives heads from embed_dim.
 
         self.candidate_slots = candidate_slots
+        self.local_encoder = local_encoder
+        self.global_encoder = global_encoder
+        self.head_design = head_design
+        if not local_encoder and not global_encoder:
+            raise ValueError("At least one encoder must be enabled")
+        if head_design not in {
+            "shared",
+            "per-tooth",
+            "per-landmark",
+            "fixed-matched",
+        }:
+            raise ValueError(f"Unsupported head design: {head_design}")
         self.linear1 = nn.Linear(3, embed_dim)
         self.linear2 = nn.Linear(3, embed_dim)
 
@@ -127,14 +169,35 @@ class ToothLandmark(nn.Module):
             nn.Linear(embed_dim, 1),
         )
 
-        self.fixedlandmarks1 = fixedLandmarkPredictor(
-            input_channels=embed_dim * 4,
-            key_nums=config.fxid_tnums,
-        )
-        self.matchLandmarks = matchLandmarkPredictor(
-            input_channels=embed_dim * 4,
-            candidate_slots=candidate_slots,
-        )
+        head_channels = embed_dim * 4
+        if head_design == "fixed-matched":
+            self.fixedlandmarks1 = fixedLandmarkPredictor(
+                input_channels=head_channels,
+                key_nums=config.fxid_tnums,
+            )
+            self.matchLandmarks = matchLandmarkPredictor(
+                input_channels=head_channels,
+                candidate_slots=candidate_slots,
+            )
+        elif head_design == "shared":
+            self.shared_head = combinedLandmarkPredictor(
+                input_channels=head_channels,
+                candidate_slots=candidate_slots,
+            )
+        elif head_design == "per-tooth":
+            self.tooth_heads = nn.ModuleList(
+                [
+                    combinedLandmarkPredictor(head_channels, candidate_slots)
+                    for _ in range(config.tooth_nums)
+                ]
+            )
+        else:
+            self.fixed_landmark_heads = nn.ModuleList(
+                [singleLandmarkPredictor(head_channels, 4) for _ in range(config.fxid_tnums)]
+            )
+            self.matched_landmark_heads = nn.ModuleList(
+                [singleLandmarkPredictor(head_channels, 7) for _ in range(candidate_slots)]
+            )
         self.match_loss = matchLandmarkLoss(
             coordinate_kind=matched_coordinate_loss,
             classification_kind=matched_classification_loss,
@@ -157,11 +220,13 @@ class ToothLandmark(nn.Module):
 
         channels = points.shape[-1]
         points = points.reshape(batch_size * tooth_count, point_count, channels)
-        for block in self.Tsencoders:
-            points = block(points)
+        if self.local_encoder:
+            for block in self.Tsencoders:
+                points = block(points)
 
-        for block in self.Tcencoders:
-            centroid_tokens = block(centroid_tokens, trans_mask)
+        if self.global_encoder:
+            for block in self.Tcencoders:
+                centroid_tokens = block(centroid_tokens, trans_mask)
 
         condition = centroid_tokens.reshape(
             batch_size * tooth_count, channels
@@ -177,8 +242,34 @@ class ToothLandmark(nn.Module):
         tooth_features = torch.max(tooth_features, dim=1, keepdim=True)[0]
         tooth_features = self.linearMap1(tooth_features).squeeze(1)
 
-        fixed_landmarks = self.fixedlandmarks1(tooth_features)
-        matched_landmarks = self.matchLandmarks(tooth_features)
+        fixed_channels = config.fxid_tnums * 4
+        if self.head_design == "fixed-matched":
+            fixed_landmarks = self.fixedlandmarks1(tooth_features)
+            matched_landmarks = self.matchLandmarks(tooth_features)
+        elif self.head_design == "shared":
+            combined = self.shared_head(tooth_features)
+            fixed_landmarks = combined[:, :fixed_channels]
+            matched_landmarks = combined[:, fixed_channels:]
+        elif self.head_design == "per-tooth":
+            features_by_tooth = tooth_features.reshape(
+                batch_size, tooth_count, -1
+            )
+            combined = torch.stack(
+                [
+                    head(features_by_tooth[:, tooth_index])
+                    for tooth_index, head in enumerate(self.tooth_heads)
+                ],
+                dim=1,
+            ).reshape(batch_size * tooth_count, -1)
+            fixed_landmarks = combined[:, :fixed_channels]
+            matched_landmarks = combined[:, fixed_channels:]
+        else:
+            fixed_landmarks = torch.cat(
+                [head(tooth_features) for head in self.fixed_landmark_heads], dim=-1
+            )
+            matched_landmarks = torch.cat(
+                [head(tooth_features) for head in self.matched_landmark_heads], dim=-1
+            )
         return (
             fixed_landmarks.reshape(batch_size * tooth_count, -1),
             matched_landmarks.reshape(batch_size * tooth_count, -1),

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from checkpoint_utils import infer_candidate_slots, load_model_state, read_checkpoint, sha256_file
+from checkpoint_utils import load_model_state, model_kwargs_from_checkpoint, read_checkpoint, sha256_file
 from config import config as cfg
 from data_load.common import discover_npy_files
 from model_new2.tooth_landmark_net import ToothLandmark
@@ -40,7 +40,7 @@ def main() -> None:
     device = torch.device(args.device)
 
     state, raw_checkpoint = read_checkpoint(args.checkpoint)
-    model = ToothLandmark(candidate_slots=infer_candidate_slots(state)).to(device)
+    model = ToothLandmark(**model_kwargs_from_checkpoint(state, raw_checkpoint)).to(device)
     load_model_state(model, state)
     model.eval()
     args.output_dir.mkdir(parents=True, exist_ok=True)

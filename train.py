@@ -33,6 +33,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--eval-seed", type=int, default=20260004)
     parser.add_argument("--candidate-slots", type=int, default=5)
+    parser.add_argument("--local-encoder", choices=("on", "off"), default="on")
+    parser.add_argument("--global-encoder", choices=("on", "off"), default="on")
+    parser.add_argument(
+        "--head-design",
+        choices=("shared", "per-tooth", "per-landmark", "fixed-matched"),
+        default="fixed-matched",
+    )
     parser.add_argument(
         "--fixed-coordinate-loss", choices=COORDINATE_LOSSES, default="wing"
     )
@@ -46,6 +53,9 @@ def parse_args() -> argparse.Namespace:
         "--matched-classification-loss", choices=CLASSIFICATION_LOSSES, default="focal"
     )
     parser.add_argument("--heatmap-loss", choices=("on", "off"), default="on")
+    parser.add_argument("--tooth-drop", choices=("on", "off"), default="on")
+    parser.add_argument("--tooth-rotation", choices=("on", "off"), default="on")
+    parser.add_argument("--global-rotation", choices=("on", "off"), default="on")
     parser.add_argument("--eval-start", type=int, default=50)
     parser.add_argument("--eval-every", type=int, default=20)
     parser.add_argument("--confidence-threshold", type=float, default=0.3)
@@ -122,6 +132,8 @@ def main() -> None:
     args = parse_args()
     if args.candidate_slots < 5:
         raise ValueError("candidate-slots must be at least 5 for the retained annotation protocol")
+    if args.local_encoder == "off" and args.global_encoder == "off":
+        raise ValueError("At least one encoder must be enabled")
     if args.epochs < 1 or args.eval_every < 1:
         raise ValueError("epochs and eval-every must be positive")
     if args.device.startswith("cuda") and not torch.cuda.is_available():
@@ -142,7 +154,13 @@ def main() -> None:
 
     set_seed(args.seed)
     device = torch.device(args.device)
-    train_dataset = TrainData(args.train_dir, args.train_manifest)
+    train_dataset = TrainData(
+        args.train_dir,
+        args.train_manifest,
+        tooth_drop=args.tooth_drop == "on",
+        tooth_rotation=args.tooth_rotation == "on",
+        global_rotation=args.global_rotation == "on",
+    )
     eval_dataset = TestData(args.eval_dir, args.eval_manifest)
     generator = torch.Generator().manual_seed(args.seed)
     train_loader = DataLoader(
@@ -161,6 +179,9 @@ def main() -> None:
         fixed_classification_loss=args.fixed_classification_loss,
         matched_coordinate_loss=args.matched_coordinate_loss,
         matched_classification_loss=args.matched_classification_loss,
+        local_encoder=args.local_encoder == "on",
+        global_encoder=args.global_encoder == "on",
+        head_design=args.head_design,
     ).to(device)
     optimizer = torch.optim.Adam(
         model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay

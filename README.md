@@ -131,6 +131,11 @@ Loss ablations use `--fixed-coordinate-loss`,
 are `wing` and `smooth-l1`; classification-loss choices are `focal` and `bce`.
 Change only one option per run and retain the default values for the others.
 
+Encoder ablations use `--local-encoder` and `--global-encoder`. Head ablations
+use `--head-design shared`, `per-tooth`, `per-landmark`, or `fixed-matched`.
+Augmentation ablations use `--tooth-drop`, `--tooth-rotation`, and
+`--global-rotation`. All switches default to the complete main configuration.
+
 ## Fixed-seed evaluation
 
 To reproduce the archived main-model evaluation, use the historical manifest

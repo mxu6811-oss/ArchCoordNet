@@ -47,12 +47,34 @@ def read_checkpoint(path: str | Path, map_location: str | torch.device = "cpu") 
     return state, checkpoint
 
 
-def infer_candidate_slots(state: dict[str, torch.Tensor]) -> int:
+def infer_candidate_slots(
+    state: dict[str, torch.Tensor],
+    checkpoint: dict[str, Any] | None = None,
+) -> int:
+    if checkpoint:
+        value = checkpoint.get("candidate_slots")
+        if value is None and isinstance(checkpoint.get("args"), dict):
+            value = checkpoint["args"].get("candidate_slots")
+        if value is not None:
+            return int(value)
     suffix = "matchLandmarks.heads.2.weight"
     matching = [value for key, value in state.items() if key.endswith(suffix)]
     if len(matching) != 1 or matching[0].shape[0] % 7:
         raise ValueError("Could not infer cusp candidate-slot count from checkpoint")
     return int(matching[0].shape[0] // 7)
+
+
+def model_kwargs_from_checkpoint(
+    state: dict[str, torch.Tensor], checkpoint: dict[str, Any]
+) -> dict[str, Any]:
+    args = checkpoint.get("args")
+    args = args if isinstance(args, dict) else {}
+    return {
+        "candidate_slots": infer_candidate_slots(state, checkpoint),
+        "local_encoder": args.get("local_encoder", "on") == "on",
+        "global_encoder": args.get("global_encoder", "on") == "on",
+        "head_design": args.get("head_design", "fixed-matched"),
+    }
 
 
 def load_model_state(model: torch.nn.Module, state: dict[str, torch.Tensor]) -> None:
