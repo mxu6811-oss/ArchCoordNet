@@ -1,6 +1,6 @@
 import os
 import numpy as np
-import matplotlib.pyplot as plt
+
 
 def voc_ar(dist_thresh_list, recall, keypoint_cat):
     # correct AP calculation
@@ -21,23 +21,23 @@ def voc_ar(dist_thresh_list, recall, keypoint_cat):
     # and sum (\Delta recall) * prec
     ar = np.sum((mrec[i + 1] - mrec[i]) * mpre[i + 1])
 
-    plt.plot(mrec, mpre, label='AR Curve')
-    plt.fill_between(mrec, mpre, color='skyblue', alpha=0.4)
-
-    # Highlight segments contributing to AR
-    for j in range(len(i)):
-        start_idx = i[j]
-        end_idx = i[j + 1] + 1 if j + 1 < len(i) else len(mrec) - 1
-        plt.plot(mrec[start_idx:end_idx], mpre[start_idx:end_idx], 'r-', alpha=0.7)
-
-    plt.xlabel('dist threshold')
-    plt.ylabel('Recall')
-    plt.title(f'AR Curve')
-    plt.title(f'{keypoint_cat}: Distance-recall Curve (AR={ar:.4f})')
-    plt.ylim([0, 1])
-    plt.xlim([0, 1])
-    plt.legend()
-    plt.grid(True)
+    # plt.plot(mrec, mpre, label='AR Curve')
+    # plt.fill_between(mrec, mpre, color='skyblue', alpha=0.4)
+    #
+    # # Highlight segments contributing to AR
+    # for j in range(len(i)):
+    #     start_idx = i[j]
+    #     end_idx = i[j + 1] + 1 if j + 1 < len(i) else len(mrec) - 1
+    #     plt.plot(mrec[start_idx:end_idx], mpre[start_idx:end_idx], 'r-', alpha=0.7)
+    #
+    # plt.xlabel('dist threshold')
+    # plt.ylabel('Recall')
+    # plt.title(f'AR Curve')
+    # plt.title(f'{keypoint_cat}: Distance-recall Curve (AR={ar:.4f})')
+    # plt.ylim([0, 1])
+    # plt.xlim([0, 1])
+    # plt.legend()
+    # plt.grid(True)
     # plt.show()
     return ar
 
@@ -61,14 +61,14 @@ def voc_ap(rec, prec, threshold, keypoint_cat):
     ap = np.sum((mrec[i + 1] - mrec[i]) * mpre[i + 1])
 
     # Plot precision recall curve
-    plt.plot(mrec, mpre, label='Precision-Recall Curve')
-    plt.xlabel('Recall')
-    plt.ylabel('Precision')
-    plt.title(f'{keypoint_cat}: Precision-Recall Curve (AP@{threshold:.1f}={ap:.4f})')
-    plt.xlim([0, 1])
-    plt.ylim([0, 1])
-    plt.legend()
-    plt.grid(True)
+    # plt.plot(mrec, mpre, label='Precision-Recall Curve')
+    # plt.xlabel('Recall')
+    # plt.ylabel('Precision')
+    # plt.title(f'{keypoint_cat}: Precision-Recall Curve (AP@{threshold:.1f}={ap:.4f})')
+    # plt.xlim([0, 1])
+    # plt.ylim([0, 1])
+    # plt.legend()
+    # plt.grid(True)
     # plt.show()
     return ap
 
@@ -201,7 +201,4 @@ def cal_score(gt_all, pred_all_map):
         ar = voc_ar(np.exp(-np.asarray(dist_thresh_list)), recall, cat)
         mar[cat] = ar
     all_metrics = {"AP": map, "AR": mar}
-
-
-
     return all_metrics

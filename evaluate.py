@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+
+from checkpoint_utils import (
+    infer_candidate_slots,
+    load_model_state,
+    read_checkpoint,
+    sha256_file,
+)
+from data_load.load_test_data import TestData
+from evaluation import evaluate_model
+from model_new2.tooth_landmark_net import ToothLandmark
+from reproducibility import set_seed
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Evaluate an ArchCoordNet checkpoint")
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--seed", type=int, default=20260004)
+    parser.add_argument("--confidence-threshold", type=float, default=0.3)
+    parser.add_argument("--device", default="cuda")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    if args.device.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available")
+    device = torch.device(args.device)
+    state, raw_checkpoint = read_checkpoint(args.checkpoint, map_location="cpu")
+    candidate_slots = infer_candidate_slots(state)
+    model = ToothLandmark(candidate_slots=candidate_slots).to(device)
+    load_model_state(model, state)
+
+    dataset = TestData(args.data_dir, manifest=args.manifest)
+    loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
+    # Model construction consumes RNG state; reset here so --seed controls only
+    # evaluation-time point sampling, matching the archived evaluation protocol.
+    set_seed(args.seed)
+    result = evaluate_model(
+        model,
+        loader,
+        device=device,
+        confidence_threshold=args.confidence_threshold,
+    )
+    payload = {
+        "checkpoint": str(args.checkpoint.resolve()),
+        "checkpoint_sha256": sha256_file(args.checkpoint),
+        "checkpoint_epoch_zero_based": raw_checkpoint.get("epoch"),
+        "data_dir": str(args.data_dir.resolve()),
+        "manifest": str(args.manifest.resolve()) if args.manifest else None,
+        "eval_seed": args.seed,
+        "candidate_slots": candidate_slots,
+        "confidence_threshold": args.confidence_threshold,
+        "metrics": result.as_dict(),
+    }
+
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,35 @@
+{
+  "checkpoint_sha256": "212f505dffa06c4302b26a7038538c20269e52d72e4fe4ba994d84fb85fc3d50",
+  "checkpoint_epoch_zero_based": 150,
+  "manifest": "splits/evaluation_historical_server_order.txt",
+  "eval_seed": 20260004,
+  "candidate_slots": 5,
+  "confidence_threshold": 0.3,
+  "metrics": {
+    "mAP_percent": 76.76108429961668,
+    "mAR_percent": 60.23972264734256,
+    "grouped_mAP_percent": 76.57398032068912,
+    "grouped_mAR_percent": 60.07613366444564,
+    "fixed_CD_mm": 0.5396344269009207,
+    "matched_CD_mm": 0.6735549436932526,
+    "BS_CD_mm": 1.2131893705941734,
+    "combined_CD_mm": 0.537513659694383,
+    "AP_by_landmark": {
+      "Mesial": 77.56463889714166,
+      "Distal": 75.1458689985164,
+      "Cusp": 74.70410926873056,
+      "InnerPoint": 77.25573115049278,
+      "OuterPoint": 78.57492998373642,
+      "FacialPoint": 77.32122749908227
+    },
+    "AR_by_landmark": {
+      "Mesial": 59.90963536336052,
+      "Distal": 59.07125907455595,
+      "Cusp": 59.25517035522968,
+      "InnerPoint": 60.86279498262329,
+      "OuterPoint": 62.423913032006,
+      "FacialPoint": 59.915563076279966
+    },
+    "scans": 40
+  }
+}

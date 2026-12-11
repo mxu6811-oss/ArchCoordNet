@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.idea/
+.vscode/
+outputs/
+runs/
+data/
+*.pth
+*.pt
+*.ckpt
+*.npy
+*.rar
+*.zip
+*.tar.gz
+!splits/*.txt
